@@ -70,6 +70,111 @@ index 16eb5eb..0000000
 +++ /dev/null
 @@ -1 +0,0 @@
 -#import <React/RCTViewManager.h>
+diff --git a/node_modules/react-native-video/ios/core/Extensions/AVURLAsset+getAssetInformation.swift b/node_modules/react-native-video/ios/core/Extensions/AVURLAsset+getAssetInformation.swift
+index 506df62..5b60e14 100644
+--- a/node_modules/react-native-video/ios/core/Extensions/AVURLAsset+getAssetInformation.swift
++++ b/node_modules/react-native-video/ios/core/Extensions/AVURLAsset+getAssetInformation.swift
+@@ -1,41 +1,31 @@
+ import AVFoundation
+ 
+ extension AVURLAsset {
++  // 参考版 patch: nitrogen 0.37 structs are read-only in Swift - collect the values first, build VideoInformation once
+   func getAssetInformation() async throws -> VideoInformation {
+-    // Initialize with default values
+-    var videoInformation = VideoInformation(
+-      bitrate: Double.nan,
+-      width: Double.nan,
+-      height: Double.nan,
+-      duration: -1,
+-      fileSize: -1,
+-      isHDR: false,
+-      isLive: false,
+-      orientation: .unknown
+-    )
++    var bitrate = Double.nan
++    var width = Double.nan
++    var height = Double.nan
++    var isHDR = false
++    var orientation: VideoOrientation = .unknown
+ 
+-    videoInformation.fileSize = try await VideoFileHelper.getFileSize(for: url)
++    let fileSize = try await VideoFileHelper.getFileSize(for: url)
+ 
+     // Check if asset is live stream
+-    if duration.flags.contains(.indefinite) {
+-      videoInformation.duration = -1
+-      videoInformation.isLive = true
+-    } else {
+-      videoInformation.duration = Int64(CMTimeGetSeconds(duration))
+-      videoInformation.isLive = false
+-    }
++    let isLive = duration.flags.contains(.indefinite)
++    let durationSeconds: Int64 = isLive ? -1 : Int64(CMTimeGetSeconds(duration))
+ 
+     if let videoTrack = tracks(withMediaType: .video).first {
+       let size = videoTrack.naturalSize.applying(videoTrack.preferredTransform)
+-      videoInformation.width = size.width
+-      videoInformation.height = size.height
++      width = Double(size.width)
++      height = Double(size.height)
+ 
+-      videoInformation.bitrate = Double(videoTrack.estimatedDataRate)
++      bitrate = Double(videoTrack.estimatedDataRate)
+ 
+-      videoInformation.orientation = videoTrack.orientation
++      orientation = videoTrack.orientation
+ 
+       if #available(iOS 14.0, tvOS 14.0, visionOS 1.0, *) {
+-        videoInformation.isHDR = videoTrack.hasMediaCharacteristic(.containsHDRVideo)
++        isHDR = videoTrack.hasMediaCharacteristic(.containsHDRVideo)
+       }
+     } else if url.pathExtension == "m3u8" {
+       // For HLS streams, we cannot get video track information directly
+@@ -45,24 +35,32 @@ extension AVURLAsset {
+       let manifestInfo = try HLSManifestParser.parseM3U8Manifest(manifestContent)
+ 
+       if let videoStream = manifestInfo.streams.first {
+-        videoInformation.width = Double(videoStream.width ?? Int(Double.nan))
+-        videoInformation.height = Double(videoStream.height ?? Int(Double.nan))
+-        videoInformation.bitrate = Double(videoStream.bandwidth ?? Int(Double.nan))
++        // 参考版 patch: Int(Double.nan) traps when the manifest has no RESOLUTION / BANDWIDTH
++        width = videoStream.width.map { Double($0) } ?? .nan
++        height = videoStream.height.map { Double($0) } ?? .nan
++        bitrate = videoStream.bandwidth.map { Double($0) } ?? .nan
+       }
+ 
+-      if videoInformation.width > 0 && videoInformation.height > 0 {
+-        if videoInformation.width == videoInformation.height {
+-          videoInformation.orientation = .square
+-        } else if videoInformation.width > videoInformation.height {
+-          videoInformation.orientation = .landscapeRight
+-        } else if videoInformation.width < videoInformation.height {
+-          videoInformation.orientation = .portrait
++      if width > 0 && height > 0 {
++        if width == height {
++          orientation = .square
++        } else if width > height {
++          orientation = .landscapeRight
+         } else {
+-          videoInformation.orientation = .unknown
++          orientation = .portrait
+         }
+       }
+     }
+ 
+-    return videoInformation
++    return VideoInformation(
++      bitrate: bitrate,
++      width: width,
++      height: height,
++      duration: durationSeconds,
++      fileSize: fileSize,
++      isHDR: isHDR,
++      isLive: isLive,
++      orientation: orientation
++    )
+   }
+ }
 diff --git a/node_modules/react-native-video/ios/hybrids/VideoPlayer/HybridVideoPlayer.swift b/node_modules/react-native-video/ios/hybrids/VideoPlayer/HybridVideoPlayer.swift
 index 433ebdb..4e4f347 100644
 --- a/node_modules/react-native-video/ios/hybrids/VideoPlayer/HybridVideoPlayer.swift
