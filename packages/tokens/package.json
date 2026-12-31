@@ -1,0 +1,7 @@
+{
+  "name": "@quirk/tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "设计变量：颜色、文字、间距、圆角、阴影、动效的唯一来源（tokens.ts），以及由它组装的亮 / 暗主题（theme.ts）",
+  "main": "theme.ts"
+}

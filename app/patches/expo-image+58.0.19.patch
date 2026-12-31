@@ -1,0 +1,459 @@
+diff --git a/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageAppGlideModule.kt b/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageAppGlideModule.kt
+index 39de154..2dc77ce 100644
+--- a/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageAppGlideModule.kt
++++ b/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageAppGlideModule.kt
+@@ -1,12 +1,15 @@
+ package expo.modules.image
+ 
++import android.app.ActivityManager
+ import android.content.Context
+ import android.util.Log
+ import com.bumptech.glide.Glide
+ import com.bumptech.glide.GlideBuilder
+ import com.bumptech.glide.Registry
+ import com.bumptech.glide.annotation.GlideModule
++import com.bumptech.glide.load.engine.bitmap_recycle.LruBitmapPool
+ import com.bumptech.glide.load.engine.cache.InternalCacheDiskCacheFactory
++import com.bumptech.glide.load.engine.cache.LruResourceCache
+ import com.bumptech.glide.load.resource.gif.ByteBufferGifDecoder
+ import com.bumptech.glide.load.resource.gif.GifDrawable
+ import com.bumptech.glide.load.resource.gif.StreamGifDecoder
+@@ -23,9 +26,17 @@ class ExpoImageAppGlideModule : AppGlideModule() {
+   override fun applyOptions(context: Context, builder: GlideBuilder) {
+     super.applyOptions(context, builder)
+ 
++    // [Quirk 本版补丁] 参考版补丁（ExpoImageAppGlideModule.java）：磁盘 100 MB（cacheDir）、内存 50 MB、BitmapPool 50 MB。
++    // 参考版直接用 InternalCacheDiskCacheFactory(context, 100MB)，没有 57.0.5 的 ExpoImageDiskCache 包装；
++    // 包装是 57.0.5 自己的功能（getCachePathAsync 等依赖），保留包装、只设容量（待确认，见分析 §9 第 14 条）
++    // [Quirk 2026-11-21] 参考 X：磁盘 100 MB → 250 MB（网格缩略图 + 看图原图共用，
++    // 100 MB 装几十张原图就把缩略图挤掉了）；内存缓存 / BitmapPool 不再固定 50 MB，按 memoryClass 分档（X 同档位），低端机不至于 OOM
+     builder.setDiskCache(
+-      ExpoImageDiskCache.Factory(InternalCacheDiskCacheFactory(context))
++      ExpoImageDiskCache.Factory(InternalCacheDiskCacheFactory(context, 250L * 1024 * 1024))
+     )
++    val memoryCacheBytes = memoryCacheBytesFor(context)
++    builder.setMemoryCache(LruResourceCache(memoryCacheBytes))
++    builder.setBitmapPool(LruBitmapPool(memoryCacheBytes))
+ 
+     builder.setLogLevel(
+       if (BuildConfig.ALLOW_GLIDE_LOGS) {
+@@ -48,4 +59,17 @@ class ExpoImageAppGlideModule : AppGlideModule() {
+     registry.prepend(InputStream::class.java, GifDrawable::class.java, streamDecoder)
+     registry.prepend(ByteBuffer::class.java, GifDrawable::class.java, byteBufferDecoder)
+   }
++
++  /** [Quirk 2026-11-21] 业内分档做法：memoryClass < 32 MB → 6 MB，< 64 → 12，< 128 → 48，其余 64 MB */
++  private fun memoryCacheBytesFor(context: Context): Long {
++    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
++    val memoryClassMb = activityManager?.memoryClass ?: 0
++    val mb = when {
++      memoryClassMb < 32 -> 6L
++      memoryClassMb < 64 -> 12L
++      memoryClassMb < 128 -> 48L
++      else -> 64L
++    }
++    return mb * 1024 * 1024
++  }
+ }
+diff --git a/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageModule.kt b/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageModule.kt
+index e097d5b..999f099 100644
+--- a/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageModule.kt
++++ b/node_modules/expo-image/android/src/main/java/expo/modules/image/ExpoImageModule.kt
+@@ -1,8 +1,11 @@
+ package expo.modules.image
+ 
++import android.content.Context
+ import android.graphics.Bitmap
+ import android.graphics.drawable.BitmapDrawable
+ import android.graphics.drawable.Drawable
++import android.os.Handler
++import android.os.Looper
+ import android.util.Base64
+ import android.util.Log
+ import androidx.core.graphics.drawable.toBitmap
+@@ -49,8 +52,91 @@ import kotlinx.coroutines.withContext
+ import java.io.File
+ import java.io.FileOutputStream
+ import java.net.URL
++import java.util.concurrent.ConcurrentHashMap
+ 
+ class ExpoImageModule : Module() {
++  // [Quirk 本版补丁] 参考版补丁（静态分析 参考版模块）：可取消的预取。按 prefetchRequestId 记录每批 Glide target，
++  // 同 id 新请求先取消旧的；全部成功 resolve(true)，任一失败 resolve(false)；cancelPrefetch / 模块销毁时在主线程清 target 并 resolve(false)
++  private class PrefetchRequestState(
++    val promise: Promise,
++    val targets: MutableList<Target<*>>,
++    val totalUrls: Int,
++    var completedUrls: Int = 0,
++    var settled: Boolean = false
++  )
++
++  private val prefetchRequests = ConcurrentHashMap<Int, PrefetchRequestState>()
++  private val mainHandler = Handler(Looper.getMainLooper())
++
++  /** 参考版 l：移出并结束这批请求，清掉已提交的 target */
++  private fun cancelPrefetchRequest(requestId: Int, resolvePromise: Boolean): Boolean {
++    val state = prefetchRequests.remove(requestId) ?: return false
++    val targets: List<Target<*>>
++    synchronized(state) {
++      if (state.settled) return false
++      state.settled = true
++      targets = state.targets.toList()
++      state.targets.clear()
++    }
++    clearPrefetchTargets(targets)
++    if (resolvePromise) state.promise.resolve(false)
++    return true
++  }
++
++  /** 参考版 m / n：主线程 Glide.clear */
++  private fun clearPrefetchTargets(targets: List<Target<*>>) {
++    if (targets.isEmpty()) return
++    val context: Context = appContext.reactContext ?: return
++    mainHandler.post {
++      targets.forEach { Glide.with(context).clear(it) }
++    }
++  }
++
++  /** 参考版 o：一张成功；全部完成时 resolve(true) */
++  private fun completePrefetchUrl(requestId: Int, state: PrefetchRequestState): Boolean {
++    val targets: List<Target<*>>
++    synchronized(state) {
++      if (state.settled) return false
++      state.completedUrls += 1
++      if (state.completedUrls < state.totalUrls) return false
++      state.settled = true
++      targets = state.targets.toList()
++      state.targets.clear()
++    }
++    prefetchRequests.remove(requestId, state)
++    clearPrefetchTargets(targets)
++    state.promise.resolve(true)
++    return true
++  }
++
++  /** 参考版 q：任一失败即结束，resolve(false) */
++  private fun failPrefetchRequest(requestId: Int, state: PrefetchRequestState): Boolean {
++    val targets: List<Target<*>>
++    synchronized(state) {
++      if (state.settled) return false
++      state.settled = true
++      targets = state.targets.toList()
++      state.targets.clear()
++    }
++    prefetchRequests.remove(requestId, state)
++    clearPrefetchTargets(targets)
++    state.promise.resolve(false)
++    return true
++  }
++
++  /** 参考版 r：登记 target；已结束的批次直接清掉 */
++  private fun addPrefetchTarget(state: PrefetchRequestState, target: Target<*>) {
++    val settled = synchronized(state) {
++      if (state.settled) {
++        true
++      } else {
++        state.targets.add(target)
++        false
++      }
++    }
++    if (settled) clearPrefetchTargets(listOf(target))
++  }
++
+   // Whether JS subscribed to `imageLoaded`. Skips the per-image-load bridge hop when nothing is
+   // listening
+   @Volatile
+@@ -70,10 +156,30 @@ class ExpoImageModule : Module() {
+ 
+     OnDestroy {
+       appContext.reactContext?.unregisterComponentCallbacks(ExpoImageComponentCallbacks)
++      // [Quirk 本版补丁] 参考版：模块销毁时取消全部在途预取
++      prefetchRequests.keys.toList().forEach { cancelPrefetchRequest(it, true) }
+     }
+ 
+-    AsyncFunction("prefetch") { urls: List<String>, cachePolicy: CachePolicy, headersMap: Map<String, String>?, promise: Promise ->
+-      val context = appContext.reactContext ?: return@AsyncFunction false
++    // [Quirk 本版补丁] 参考版补丁（参考版模块 N）：第 4 参数 prefetchRequestId；DISK 跳过内存缓存、MEMORY 不写磁盘
++    // [Quirk 2026-11-21] 第 5 参数 cacheKeys（和 urls 一一对应，可为空 / 元素为 null）：有键的按 GlideUrlWithCustomCacheKey 落盘，
++    // 和视图里 source.cacheKey 的磁盘键一致；不然 App 按 `元素 id:用途` 缓存的格子 / 看图页永远命中不了预取
++    AsyncFunction("prefetch") { urls: List<String>, cachePolicy: CachePolicy, headersMap: Map<String, String>?, prefetchRequestId: Int?, cacheKeys: List<String?>?, promise: Promise ->
++      val context = appContext.reactContext
++      if (context == null) {
++        promise.resolve(false)
++        return@AsyncFunction
++      }
++
++      val state = prefetchRequestId?.let { id ->
++        cancelPrefetchRequest(id, true)
++        PrefetchRequestState(promise, mutableListOf(), urls.size).also { prefetchRequests[id] = it }
++      }
++
++      if (urls.isEmpty()) {
++        if (state != null && prefetchRequestId != null) prefetchRequests.remove(prefetchRequestId, state)
++        promise.resolve(false)
++        return@AsyncFunction
++      }
+ 
+       var imagesLoaded = 0
+       var settled = false
+@@ -86,50 +192,78 @@ class ExpoImageModule : Module() {
+         }.build()
+       } ?: Headers.DEFAULT
+ 
+-      urls.forEach {
+-        Glide
+-          .with(context)
+-          .load(GlideUrl(it, headers)) //  Use `load` instead of `download` to store the asset in the memory cache
+-          // We added `quality` and `downsample` to create the same cache key as in final image load.
+-          .encodeQuality(100)
+-          .downsample(NoopDownsampleStrategy)
+-          .customize(`when` = cachePolicy == CachePolicy.MEMORY) {
+-            diskCacheStrategy(DiskCacheStrategy.NONE)
+-          }
+-          .listener(object : RequestListener<Drawable> {
+-            override fun onLoadFailed(
+-              e: GlideException?,
+-              model: Any?,
+-              target: Target<Drawable>,
+-              isFirstResource: Boolean
+-            ): Boolean {
+-              if (!settled) {
+-                settled = true
+-                promise.resolve(false)
+-              }
++      urls.forEachIndexed { index, it ->
++        val cacheKey = cacheKeys?.getOrNull(index)
++        val model = if (cacheKey.isNullOrEmpty()) GlideUrl(it, headers) else GlideUrlWithCustomCacheKey(it, headers, cacheKey)
++        fun <T : Any> prefetchListener() = object : RequestListener<T> {
++          override fun onLoadFailed(
++            e: GlideException?,
++            model: Any?,
++            target: Target<T>,
++            isFirstResource: Boolean
++          ): Boolean {
++            if (prefetchRequestId != null && state != null) {
++              failPrefetchRequest(prefetchRequestId, state)
+               return true
+             }
++            if (!settled) {
++              settled = true
++              promise.resolve(false)
++            }
++            return true
++          }
+ 
+-            override fun onResourceReady(
+-              resource: Drawable,
+-              model: Any,
+-              target: Target<Drawable>,
+-              dataSource: DataSource,
+-              isFirstResource: Boolean
+-            ): Boolean {
+-              imagesLoaded++
+-
+-              if (!settled && imagesLoaded == urls.size) {
+-                settled = true
+-                promise.resolve(true)
+-              }
++          override fun onResourceReady(
++            resource: T,
++            model: Any,
++            target: Target<T>,
++            dataSource: DataSource,
++            isFirstResource: Boolean
++          ): Boolean {
++            if (prefetchRequestId != null && state != null) {
++              completePrefetchUrl(prefetchRequestId, state)
+               return true
+             }
+-          })
+-          .submit()
++            imagesLoaded++
++
++            if (!settled && imagesLoaded == urls.size) {
++              settled = true
++              promise.resolve(true)
++            }
++            return true
++          }
++        }
++
++        // [Quirk 2026-12-24] DISK：只把原始字节下进磁盘缓存、不解码（解码留给显示处按格子尺寸做），优先级 LOW 让位给屏幕上的图
++        val target: Target<*> = if (cachePolicy == CachePolicy.DISK) {
++          Glide
++            .with(context)
++            .downloadOnly()
++            .load(model)
++            .listener(prefetchListener<File>())
++            .submit()
++        } else {
++          Glide
++            .with(context)
++            .load(model) //  Use `load` instead of `download` to store the asset in the memory cache
++            // We added `quality` and `downsample` to create the same cache key as in final image load.
++            .encodeQuality(100)
++            .downsample(NoopDownsampleStrategy)
++            .customize(`when` = cachePolicy == CachePolicy.MEMORY) {
++              diskCacheStrategy(DiskCacheStrategy.NONE)
++            }
++            .listener(prefetchListener<Drawable>())
++            .submit()
++        }
++        if (state != null) addPrefetchTarget(state, target)
+       }
+     }
+ 
++    // [Quirk 本版补丁] 参考版补丁（参考版模块 C）：取消一批预取
++    AsyncFunction("cancelPrefetch") { prefetchRequestId: Int ->
++      cancelPrefetchRequest(prefetchRequestId, true)
++    }
++
+     AsyncFunction("writeToCacheAsync") Coroutine { source: Either<URL, Image>, cacheKey: String ->
+       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+ 
+diff --git a/node_modules/expo-image/build/Image.d.ts b/node_modules/expo-image/build/Image.d.ts
+index bc16ba5..d2537f6 100644
+--- a/node_modules/expo-image/build/Image.d.ts
++++ b/node_modules/expo-image/build/Image.d.ts
+@@ -50,6 +50,8 @@ export declare class Image extends React.PureComponent<ImageProps> {
+      * It may resolve to `false` on Android when the activity is no longer available.
+      * Resolves to `false` on Web.
+      */
++    /** [Quirk 本版补丁] 参考版补丁（m543 cancelPrefetch） */
++    static cancelPrefetch(prefetchRequestId: number): Promise<boolean>;
+     static clearMemoryCache(): Promise<boolean>;
+     /**
+      * Asynchronously clears all images from the disk cache.
+diff --git a/node_modules/expo-image/build/Image.js b/node_modules/expo-image/build/Image.js
+index 50ca9d8..6d8fbee 100644
+--- a/node_modules/expo-image/build/Image.js
++++ b/node_modules/expo-image/build/Image.js
+@@ -71,6 +71,8 @@ export class Image extends React.PureComponent {
+     static async prefetch(urls, options) {
+         let cachePolicy = 'memory-disk';
+         let headers;
++        let prefetchRequestId;
++        let cacheKeys;
+         switch(typeof options){
+             case 'string':
+                 cachePolicy = options;
+@@ -78,11 +80,17 @@ export class Image extends React.PureComponent {
+             case 'object':
+                 cachePolicy = options.cachePolicy ?? cachePolicy;
+                 headers = options.headers;
++                prefetchRequestId = options.prefetchRequestId;
++                cacheKeys = options.cacheKeys;
+                 break;
+         }
++        // [Quirk 本版补丁] 同 src/Image.tsx。Expo 58 起包入口是 build/，只改 src 不生效
+         return ImageModule.prefetch(Array.isArray(urls) ? urls : [
+             urls
+-        ], cachePolicy, headers);
++        ], cachePolicy, headers, prefetchRequestId, cacheKeys ?? null);
++    }
++    /** [Quirk 本版补丁] 同 src/Image.tsx：取消一批预取 */ static async cancelPrefetch(prefetchRequestId) {
++        return await ImageModule.cancelPrefetch(prefetchRequestId);
+     }
+     /**
+    * Asynchronously clears all images stored in memory.
+diff --git a/node_modules/expo-image/build/Image.types.d.ts b/node_modules/expo-image/build/Image.types.d.ts
+index e91d777..4224988 100644
+--- a/node_modules/expo-image/build/Image.types.d.ts
++++ b/node_modules/expo-image/build/Image.types.d.ts
+@@ -699,6 +699,10 @@ export type ImagePrefetchOptions = {
+      * A map of headers to use when prefetching the images.
+      */
+     headers?: Record<string, string>;
++    /** [Quirk 本版补丁] 参考版补丁（m543） */
++    prefetchRequestId?: number;
++    /** [Quirk 2026-11-21] 和 urls 一一对应的磁盘缓存键（Android） */
++    cacheKeys?: (string | null)[];
+ };
+ /**
+  * An object that is a reference to a native image instance – [Drawable](https://developer.android.com/reference/android/graphics/drawable/Drawable)
+@@ -754,7 +758,9 @@ export type ImageModuleEvents = {
+ export declare class ImageNativeModule extends NativeModule<ImageModuleEvents> {
+     Image: typeof ImageRef;
+     loadAsync(source: ImageSource, options?: ImageLoadOptions): Promise<ImageRef>;
+-    prefetch(urls: string[], cachePolicy: ImagePrefetchOptions['cachePolicy'], headers?: Record<string, string>): Promise<boolean>;
++    prefetch(urls: string[], cachePolicy: ImagePrefetchOptions['cachePolicy'], headers?: Record<string, string>, prefetchRequestId?: number, cacheKeys?: (string | null)[] | null): Promise<boolean>;
++    /** [Quirk 本版补丁] 参考版补丁 */
++    cancelPrefetch(prefetchRequestId: number): Promise<boolean>;
+     clearMemoryCache(): Promise<boolean>;
+     clearDiskCache(): Promise<boolean>;
+     configureCache(config: ImageCacheConfig): void;
+diff --git a/node_modules/expo-image/src/Image.tsx b/node_modules/expo-image/src/Image.tsx
+index c3d0d7d..dbc00d8 100644
+--- a/node_modules/expo-image/src/Image.tsx
++++ b/node_modules/expo-image/src/Image.tsx
+@@ -127,6 +127,8 @@ export class Image extends React.PureComponent<ImageProps> {
+   ): Promise<boolean> {
+     let cachePolicy: ImagePrefetchOptions['cachePolicy'] = 'memory-disk';
+     let headers: ImagePrefetchOptions['headers'];
++    let prefetchRequestId: ImagePrefetchOptions['prefetchRequestId'];
++    let cacheKeys: ImagePrefetchOptions['cacheKeys'];
+     switch (typeof options) {
+       case 'string':
+         cachePolicy = options;
+@@ -134,10 +136,22 @@ export class Image extends React.PureComponent<ImageProps> {
+       case 'object':
+         cachePolicy = options.cachePolicy ?? cachePolicy;
+         headers = options.headers;
++        prefetchRequestId = options.prefetchRequestId;
++        cacheKeys = options.cacheKeys;
+         break;
+     }
+ 
+-    return ImageModule.prefetch(Array.isArray(urls) ? urls : [urls], cachePolicy, headers);
++    // [Quirk 本版补丁] 参考版补丁（m543 prefetch）：第 4 参数 prefetchRequestId
++    // [Quirk 2026-11-21] 第 5 参数 cacheKeys（Android 原生补丁同步加的）
++    return ImageModule.prefetch(Array.isArray(urls) ? urls : [urls], cachePolicy, headers, prefetchRequestId, cacheKeys ?? null);
++  }
++
++  /**
++   * [Quirk 本版补丁] 参考版补丁（m543 cancelPrefetch）：取消 prefetchRequestId 对应的一批预取，
++   * 已提交的 Glide 请求在主线程清掉，对应的 prefetch promise resolve(false)。
++   */
++  static async cancelPrefetch(prefetchRequestId: number): Promise<boolean> {
++    return await ImageModule.cancelPrefetch(prefetchRequestId);
+   }
+ 
+   /**
+diff --git a/node_modules/expo-image/src/Image.types.ts b/node_modules/expo-image/src/Image.types.ts
+index 8245446..c8d99de 100644
+--- a/node_modules/expo-image/src/Image.types.ts
++++ b/node_modules/expo-image/src/Image.types.ts
+@@ -846,6 +846,17 @@ export type ImagePrefetchOptions = {
+    * A map of headers to use when prefetching the images.
+    */
+   headers?: Record<string, string>;
++
++  /**
++   * [Quirk 本版补丁] 参考版补丁（m543）：同 id 的新请求会先取消旧的；可用 `Image.cancelPrefetch(id)` 取消。
++   */
++  prefetchRequestId?: number;
++
++  /**
++   * [Quirk 2026-11-21] 和 urls 一一对应的磁盘缓存键（Android）。有键的图按这个键落盘，
++   * 和 `source.cacheKey` 一致，之后用同一个 cacheKey 显示能命中；元素可以是 null（按 URL）。
++   */
++  cacheKeys?: (string | null)[];
+ };
+ 
+ /**
+@@ -906,9 +917,14 @@ export declare class ImageNativeModule extends NativeModule<ImageModuleEvents> {
+   prefetch(
+     urls: string[],
+     cachePolicy: ImagePrefetchOptions['cachePolicy'],
+-    headers?: Record<string, string>
++    headers?: Record<string, string>,
++    prefetchRequestId?: number,
++    cacheKeys?: (string | null)[] | null
+   ): Promise<boolean>;
+ 
++  /** [Quirk 本版补丁] 参考版补丁：取消一批预取（Android） */
++  cancelPrefetch(prefetchRequestId: number): Promise<boolean>;
++
+   clearMemoryCache(): Promise<boolean>;
+   clearDiskCache(): Promise<boolean>;
+ 

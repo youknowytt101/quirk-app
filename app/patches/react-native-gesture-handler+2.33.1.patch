@@ -1,0 +1,42 @@
+diff --git a/node_modules/react-native-gesture-handler/lib/commonjs/web/handlers/NativeViewGestureHandler.js b/node_modules/react-native-gesture-handler/lib/commonjs/web/handlers/NativeViewGestureHandler.js
+index b591c6a..7c8ade0 100644
+--- a/node_modules/react-native-gesture-handler/lib/commonjs/web/handlers/NativeViewGestureHandler.js
++++ b/node_modules/react-native-gesture-handler/lib/commonjs/web/handlers/NativeViewGestureHandler.js
+@@ -24,7 +24,8 @@ class NativeViewGestureHandler extends _GestureHandler.default {
+     }
+     const view = this.delegate.view;
+     this.restoreViewStyles(view);
+-    this.buttonRole = view.getAttribute('role') === 'button';
++    // 本版补丁：radio / checkbox / link 等可点角色也按按钮处理（原来只认 button，别的角色 Native 手势不激活，Pressable 收不到 pressIn / onPress）
++    this.buttonRole = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem'].includes(view.getAttribute('role') ?? '');
+   }
+   updateGestureConfig({
+     enabled = true,
+diff --git a/node_modules/react-native-gesture-handler/lib/module/web/handlers/NativeViewGestureHandler.js b/node_modules/react-native-gesture-handler/lib/module/web/handlers/NativeViewGestureHandler.js
+index 5590a70..10458de 100644
+--- a/node_modules/react-native-gesture-handler/lib/module/web/handlers/NativeViewGestureHandler.js
++++ b/node_modules/react-native-gesture-handler/lib/module/web/handlers/NativeViewGestureHandler.js
+@@ -19,7 +19,8 @@ export default class NativeViewGestureHandler extends GestureHandler {
+     }
+     const view = this.delegate.view;
+     this.restoreViewStyles(view);
+-    this.buttonRole = view.getAttribute('role') === 'button';
++    // 本版补丁：radio / checkbox / link 等可点角色也按按钮处理（原来只认 button，别的角色 Native 手势不激活，Pressable 收不到 pressIn / onPress）
++    this.buttonRole = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem'].includes(view.getAttribute('role') ?? '');
+   }
+   updateGestureConfig({
+     enabled = true,
+diff --git a/node_modules/react-native-gesture-handler/src/web/handlers/NativeViewGestureHandler.ts b/node_modules/react-native-gesture-handler/src/web/handlers/NativeViewGestureHandler.ts
+index b515fc8..b336b58 100644
+--- a/node_modules/react-native-gesture-handler/src/web/handlers/NativeViewGestureHandler.ts
++++ b/node_modules/react-native-gesture-handler/src/web/handlers/NativeViewGestureHandler.ts
+@@ -27,7 +27,8 @@ export default class NativeViewGestureHandler extends GestureHandler {
+     const view = this.delegate.view as HTMLElement;
+ 
+     this.restoreViewStyles(view);
+-    this.buttonRole = view.getAttribute('role') === 'button';
++    // 本版补丁：radio / checkbox / link 等可点角色也按按钮处理（原来只认 button，别的角色 Native 手势不激活，Pressable 收不到 pressIn / onPress）
++    this.buttonRole = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem'].includes(view.getAttribute('role') ?? '');
+   }
+ 
+   public updateGestureConfig({ enabled = true, ...props }: Config): void {

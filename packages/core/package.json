@@ -1,0 +1,19 @@
+{
+  "name": "@quirk/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "平台无关的基础层：存储、状态容器、环境配置、客户端信息、通用工具",
+  "peerDependencies": {
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-mmkv": "^4.3.2"
+  },
+  "peerDependenciesMeta": {
+    "react-native": {
+      "optional": true
+    },
+    "react-native-mmkv": {
+      "optional": true
+    }
+  }
+}

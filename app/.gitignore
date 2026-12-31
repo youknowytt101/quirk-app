@@ -1,0 +1,52 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+# 网页版打包产物（server/deploy/web-ship.sh）
+dist-web/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
+
+# expo-updates 代码签名私钥（热更新发布用，只在本机，丢了要重新生成证书并发新安装包）
+keys/
+# expo-updates 代码签名证书（公开，打进安装包）
+!certs/certificate.pem
+
+# 连续圆角 gradle 插件的构建输出（included build，在 plugins/ 里）
+/plugins/continuous-corners/corners-gradle-plugin/build/
+/plugins/continuous-corners/corners-gradle-plugin/.gradle/

@@ -1,0 +1,309 @@
+diff --git a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetContentView.kt b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetContentView.kt
+index 1fcb0a1..15e7c96 100644
+--- a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetContentView.kt
++++ b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetContentView.kt
+@@ -3,6 +3,7 @@ package com.lodev09.truesheet
+ import android.annotation.SuppressLint
+ import android.view.View
+ import android.view.ViewGroup
++import android.view.ViewTreeObserver
+ import android.widget.ScrollView
+ import androidx.core.widget.NestedScrollView
+ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+@@ -38,6 +39,7 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
+   private var lastHeight = 0
+ 
+   private var pinnedScrollView: ViewGroup? = null
++  private var hierarchyObserver: ViewTreeObserver.OnGlobalLayoutListener? = null
+   private var originalScrollViewPaddingBottom: Int = 0
+   private var bottomInset: Int = 0
+   private var scrollExpansionPadding: Int = 0
+@@ -61,6 +63,35 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
+     checkScrollViewChanged()
+   }
+ 
++  override fun onAttachedToWindow() {
++    super.onAttachedToWindow()
++    if (hierarchyObserver != null) return
++    val observer = ViewTreeObserver.OnGlobalLayoutListener { checkPinnedScrollViewDetached() }
++    hierarchyObserver = observer
++    viewTreeObserver.addOnGlobalLayoutListener(observer)
++  }
++
++  override fun onDetachedFromWindow() {
++    hierarchyObserver?.let { viewTreeObserver.removeOnGlobalLayoutListener(it) }
++    hierarchyObserver = null
++    super.onDetachedFromWindow()
++  }
++
++  /**
++   * The pinned ScrollView can be replaced anywhere in the React subtree (a list rendered under a
++   * changing `key`, a screen swapping one list for another), which never reaches addView/removeViewAt
++   * on this view. The old ScrollView then stays pinned while detached: findScrollView() keeps handing
++   * it out, so TrueSheetCoordinatorLayout reads "content fits, cannot scroll" and drags the sheet
++   * instead of letting the new list scroll, and the new list never gets its bottom inset.
++   * Re-resolve on every layout pass; the check is a parent walk and only fires work when the pin died.
++   */
++  private fun checkPinnedScrollViewDetached() {
++    val pinned = pinnedScrollView ?: return
++    if (pinned.isDescendantOf(this)) return
++    clearScrollable()
++    delegate?.contentViewScrollViewDidChange()
++  }
++
+   private fun checkScrollViewChanged() {
+     if (pinnedScrollView == null || pinnedScrollView?.isDescendantOf(this) == false) {
+       delegate?.contentViewScrollViewDidChange()
+@@ -157,7 +188,8 @@ class TrueSheetContentView(private val reactContext: ThemedReactContext) : React
+   }
+ 
+   fun findScrollView(): ViewGroup? {
+-    if (pinnedScrollView != null) return pinnedScrollView
++    val pinned = pinnedScrollView
++    if (pinned != null && pinned.isDescendantOf(this)) return pinned
+     return findScrollView(this as View)
+   }
+ 
+diff --git a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
+index e0c5d2e..7550dcb 100644
+--- a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
++++ b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/TrueSheetViewController.kt
+@@ -119,6 +119,13 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
+     private const val TRANSLATE_ANIMATION_DURATION = 200L
+     private const val DISMISS_DURATION = 200L
+     private const val SCREEN_FADE_DURATION = 150L
++
++    /** Nested-scroll release: pulling the sheet down this far closes it (dp) */
++    private const val NESTED_RELEASE_DP = 40f
++
++    /** Nested-scroll release: a shorter pull also closes it when flicked at least this fast (dp, dp/s) */
++    private const val NESTED_FLICK_MIN_DP = 12f
++    private const val NESTED_FLICK_VELOCITY_DP = 500f
+   }
+ 
+   // =============================================================================
+@@ -703,6 +710,36 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
+     isSheetVisible = true
+   }
+ 
++  /**
++   * Release of a drag that started inside a scrollable child (see TrueSheetBottomSheetBehavior.onNestedRelease).
++   * Material cannot measure velocity there, so judge the release here: a light pull down (or a short flick)
++   * steps to the detent below, and from the lowest detent dismisses the sheet, matching what a drag on a
++   * non-scrollable sheet already does. Returns true when this took over the release.
++   */
++  private fun handleNestedRelease(velocityY: Float, draggedDownPx: Int): Boolean {
++    val draggedDownDp = draggedDownPx.toFloat().pxToDp()
++    val velocityDp = velocityY.pxToDp()
++    val wantsToClose = draggedDownDp >= NESTED_RELEASE_DP ||
++      (draggedDownDp >= NESTED_FLICK_MIN_DP && velocityDp >= NESTED_FLICK_VELOCITY_DP)
++    if (!wantsToClose) return false
++
++    // Keyboard open: the pull down dismisses the keyboard, not the sheet
++    if (currentKeyboardInset > 0) {
++      dismissKeyboard()
++      return true
++    }
++
++    val nextIndex = currentDetentIndex - 1
++    if (nextIndex >= 0) {
++      setStateForDetentIndex(nextIndex)
++      return true
++    }
++
++    if (!dismissible) return false
++    behavior?.state = BottomSheetBehavior.STATE_HIDDEN
++    return true
++  }
++
+   fun resize(detentIndex: Int) {
+     if (!isPresented) return
+ 
+@@ -732,6 +769,7 @@ class TrueSheetViewController(private val reactContext: ThemedReactContext) :
+     behavior.isHideable = true
+     behavior.isDraggable = draggable
+     behavior.scrollingExpandsSheet = scrollableOptions?.scrollingExpandsSheet ?: true
++    behavior.onNestedRelease = { velocityY, draggedDownPx -> handleNestedRelease(velocityY, draggedDownPx) }
+     behavior.state = BottomSheetBehavior.STATE_HIDDEN
+     behavior.addBottomSheetCallback(sheetCallback)
+ 
+diff --git a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetBehavior.kt b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetBehavior.kt
+index 0685087..85f09b7 100644
+--- a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetBehavior.kt
++++ b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetBottomSheetBehavior.kt
+@@ -2,11 +2,54 @@ package com.lodev09.truesheet.core
+ 
+ import android.view.View
+ import androidx.coordinatorlayout.widget.CoordinatorLayout
++import androidx.core.view.ViewCompat
+ import com.google.android.material.bottomsheet.BottomSheetBehavior
+ 
+ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
+   var scrollingExpandsSheet: Boolean = true
+ 
++  /**
++   * Called when a touch-driven nested scroll (a drag that started inside a scrollable child) ends.
++   * Receives the sheet's downward velocity in px/s and how far that drag moved the sheet down, in px
++   * (both measured from the sheet's own top, so they describe the sheet, not the inner list).
++   * Returning true takes over the release: the default settling is skipped and the listener sets the state.
++   *
++   * Why this exists: Material feeds its VelocityTracker only from onInterceptTouchEvent/onTouchEvent, and a
++   * scrolling child calls requestDisallowInterceptTouchEvent as soon as it takes the gesture. During nested
++   * scrolling getYVelocity() therefore stays 0 and shouldHide() degrades to "dragged past half the peek
++   * height" — half the screen for a full-height sheet — so a light flick on a list can never dismiss it,
++   * while the same flick on a non-scrollable sheet (which TrueSheetCoordinatorLayout drags directly) does.
++   */
++  var onNestedRelease: ((velocityY: Float, draggedDownPx: Int) -> Boolean)? = null
++
++  private var nestedTracking = false
++  private var nestedFromTop = false
++  private var nestedStartTop = 0
++  private var lastNestedTop = 0
++  private var lastNestedTimeNs = 0L
++  private var nestedVelocity = 0f
++
++  override fun onStartNestedScroll(
++    coordinatorLayout: CoordinatorLayout,
++    child: V,
++    directTargetChild: View,
++    target: View,
++    axes: Int,
++    type: Int
++  ): Boolean {
++    if (type == ViewCompat.TYPE_TOUCH) {
++      nestedTracking = true
++      // Only a gesture that began with the list already at its top counts as a pull on the sheet.
++      // Scrolling back up through the top and carrying on should stay a scroll, not a dismissal.
++      nestedFromTop = !target.canScrollVertically(-1)
++      nestedStartTop = child.top
++      lastNestedTop = child.top
++      lastNestedTimeNs = System.nanoTime()
++      nestedVelocity = 0f
++    }
++    return super.onStartNestedScroll(coordinatorLayout, child, directTargetChild, target, axes, type)
++  }
++
+   override fun onNestedPreScroll(
+     coordinatorLayout: CoordinatorLayout,
+     child: V,
+@@ -20,6 +63,7 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
+     // Block expansion from scroll, but allow if sheet is already being dragged
+     if (!scrollingExpandsSheet && dy > 0 && state != STATE_DRAGGING) return
+     super.onNestedPreScroll(coordinatorLayout, child, target, dx, dy, consumed, type)
++    if (type == ViewCompat.TYPE_TOUCH && nestedTracking) trackNestedMovement(child)
+   }
+ 
+   override fun onNestedPreFling(
+@@ -33,4 +77,48 @@ class TrueSheetBottomSheetBehavior<V : View> : BottomSheetBehavior<V>() {
+     if (!scrollingExpandsSheet) return false
+     return super.onNestedPreFling(coordinatorLayout, child, target, velocityX, velocityY)
+   }
++
++  override fun onStopNestedScroll(
++    coordinatorLayout: CoordinatorLayout,
++    child: V,
++    target: View,
++    type: Int
++  ) {
++    if (type == ViewCompat.TYPE_TOUCH && nestedTracking) {
++      nestedTracking = false
++      val handled = if (nestedFromTop) onNestedRelease?.invoke(nestedVelocity, child.top - nestedStartTop) ?: false else false
++      nestedVelocity = 0f
++      // Skipping super leaves nestedScrolled set, which onStartNestedScroll clears on the next gesture.
++      if (handled) return
++    }
++    super.onStopNestedScroll(coordinatorLayout, child, target, type)
++  }
++
++  /** Samples how fast the sheet itself is moving, so the release can be judged on real velocity. */
++  private fun trackNestedMovement(child: V) {
++    val now = System.nanoTime()
++    val elapsedSec = (now - lastNestedTimeNs) / 1_000_000_000f
++    val movedPx = child.top - lastNestedTop
++    if (movedPx != 0) {
++      if (elapsedSec > 0f) {
++        val sample = movedPx / elapsedSec
++        nestedVelocity =
++          if (nestedVelocity == 0f) sample else nestedVelocity * (1f - VELOCITY_SMOOTHING) + sample * VELOCITY_SMOOTHING
++      }
++      lastNestedTop = child.top
++      lastNestedTimeNs = now
++    } else if (elapsedSec >= VELOCITY_IDLE_SEC) {
++      // Finger held still: forget the earlier speed so a pause before lifting is not read as a flick.
++      nestedVelocity = 0f
++      lastNestedTimeNs = now
++    }
++  }
++
++  private companion object {
++    /** Weight of the newest sample in the velocity low-pass filter. */
++    const val VELOCITY_SMOOTHING = 0.5f
++
++    /** The sheet standing still for this long resets the tracked velocity. */
++    const val VELOCITY_IDLE_SEC = 0.08f
++  }
+ }
+diff --git a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetCoordinatorLayout.kt b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetCoordinatorLayout.kt
+index 94fa1d5..65110bf 100644
+--- a/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetCoordinatorLayout.kt
++++ b/node_modules/@lodev09/react-native-true-sheet/android/src/main/java/com/lodev09/truesheet/core/TrueSheetCoordinatorLayout.kt
+@@ -4,8 +4,11 @@ import android.annotation.SuppressLint
+ import android.content.Context
+ import android.content.res.Configuration
+ import android.view.MotionEvent
++import android.view.View
+ import android.view.ViewConfiguration
+ import android.view.ViewGroup
++import android.widget.ScrollView
++import androidx.core.widget.NestedScrollView
+ import androidx.coordinatorlayout.widget.CoordinatorLayout
+ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+ import com.facebook.react.uimanager.PointerEvents
+@@ -36,6 +39,11 @@ class TrueSheetCoordinatorLayout(context: Context) :
+   private var initialY = 0f
+   private var activePointerId = 0
+ 
++  // Unii patch: the gesture started on a vertical list other than the pinned ScrollView that can still scroll
++  // (e.g. the mention candidate list under the composer's body). The pinned one alone decides "cannot scroll",
++  // so without this a second list in the same sheet never gets its drags.
++  private var touchOnOtherScrollable = false
++
+   init {
+     layoutParams = LayoutParams(
+       LayoutParams.MATCH_PARENT,
+@@ -99,8 +107,12 @@ class TrueSheetCoordinatorLayout(context: Context) :
+     }
+ 
+     val scrollView = delegate?.findScrollView()
++    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
++      touchOnOtherScrollable = scrollableUnder(this, ev.rawX, ev.rawY, scrollView)
++    }
+     val hasRefreshControl = scrollView?.parent is SwipeRefreshLayout
+     val cannotScroll = scrollView != null &&
++      !touchOnOtherScrollable &&
+       !hasRefreshControl &&
+       scrollView.scrollY == 0 &&
+       !scrollView.canScrollVertically(1)
+@@ -137,6 +149,22 @@ class TrueSheetCoordinatorLayout(context: Context) :
+     return dragging || super.onInterceptTouchEvent(ev)
+   }
+ 
++  /** Unii patch: a vertical ScrollView under the screen point, other than [pinned], that can scroll either way. */
++  private fun scrollableUnder(view: View, rawX: Float, rawY: Float, pinned: View?): Boolean {
++    if (view !is ViewGroup || view.visibility != View.VISIBLE) return false
++    val loc = IntArray(2)
++    for (i in view.childCount - 1 downTo 0) {
++      val child = view.getChildAt(i)
++      if (child.visibility != View.VISIBLE) continue
++      child.getLocationOnScreen(loc)
++      if (rawX < loc[0] || rawX >= loc[0] + child.width || rawY < loc[1] || rawY >= loc[1] + child.height) continue
++      val vertical = child is ScrollView || child is NestedScrollView
++      if (vertical && child !== pinned && (child.canScrollVertically(1) || child.canScrollVertically(-1))) return true
++      if (scrollableUnder(child, rawX, rawY, pinned)) return true
++    }
++    return false
++  }
++
+   @SuppressLint("ClickableViewAccessibility")
+   override fun onTouchEvent(ev: MotionEvent): Boolean {
+     if (dragging) {

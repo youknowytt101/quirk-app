@@ -1,0 +1,12 @@
+node_modules
+android
+ios
+.expo
+dist
+web-build
+patches
+package-lock.json
+*.md
+*.yml
+docs
+assets

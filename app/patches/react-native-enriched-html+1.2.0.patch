@@ -1,0 +1,258 @@
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/MentionStyle.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/MentionStyle.kt
+index e5a7d7c..4d56a2e 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/MentionStyle.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/MentionStyle.kt
+@@ -6,4 +6,6 @@ data class MentionStyle(
+   val underline: Boolean,
+   val pressColor: Int? = null,
+   val pressBackgroundColor: Int? = null,
++  // Unii 补丁：mention 样式的 fontWeight ≥ 600 时粗体（话题 / @）
++  val bold: Boolean = false,
+ )
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedBoldSpan.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedBoldSpan.kt
+index 979944b..e26875a 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedBoldSpan.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedBoldSpan.kt
+@@ -9,4 +9,12 @@ import com.swmansion.enriched.common.spans.interfaces.EnrichedInlineSpan
+ open class EnrichedBoldSpan(
+   enrichedStyle: EnrichedStyle,
+ ) : StyleSpan(Typeface.BOLD),
+-  EnrichedInlineSpan
++  EnrichedInlineSpan {
++  override fun updateDrawState(ds: android.text.TextPaint) {
++    ds.typeface = enrichedBold(ds.typeface)
++  }
++
++  override fun updateMeasureState(paint: android.text.TextPaint) {
++    paint.typeface = enrichedBold(paint.typeface)
++  }
++}
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH1Span.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH1Span.kt
+index 76be52e..661dbf6 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH1Span.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH1Span.kt
+@@ -14,7 +14,7 @@ open class EnrichedH1Span(
+     super.updateDrawState(tp)
+     val bold = enrichedStyle.h1Bold
+     if (bold) {
+-      tp.typeface = Typeface.create(tp.typeface, Typeface.BOLD)
++      tp.typeface = enrichedBold(tp.typeface)
+     }
+   }
+ }
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH2Span.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH2Span.kt
+index d19c37d..0c2a507 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH2Span.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH2Span.kt
+@@ -14,7 +14,7 @@ open class EnrichedH2Span(
+     super.updateDrawState(tp)
+     val bold = enrichedStyle.h2Bold
+     if (bold) {
+-      tp.typeface = Typeface.create(tp.typeface, Typeface.BOLD)
++      tp.typeface = enrichedBold(tp.typeface)
+     }
+   }
+ }
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH3Span.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH3Span.kt
+index 3043a72..f96dda2 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH3Span.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH3Span.kt
+@@ -14,7 +14,7 @@ open class EnrichedH3Span(
+     super.updateDrawState(tp)
+     val bold = enrichedStyle.h3Bold
+     if (bold) {
+-      tp.typeface = Typeface.create(tp.typeface, Typeface.BOLD)
++      tp.typeface = enrichedBold(tp.typeface)
+     }
+   }
+ }
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH4Span.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH4Span.kt
+index ef38ed3..783c805 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH4Span.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH4Span.kt
+@@ -15,7 +15,7 @@ open class EnrichedH4Span(
+     super.updateDrawState(tp)
+     val bold = enrichedStyle.h4Bold
+     if (bold) {
+-      tp.typeface = Typeface.create(tp.typeface, Typeface.BOLD)
++      tp.typeface = enrichedBold(tp.typeface)
+     }
+   }
+ }
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH5Span.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH5Span.kt
+index f1296c4..6d83ebc 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH5Span.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH5Span.kt
+@@ -14,7 +14,7 @@ open class EnrichedH5Span(
+     super.updateDrawState(tp)
+     val bold = enrichedStyle.h5Bold
+     if (bold) {
+-      tp.typeface = Typeface.create(tp.typeface, Typeface.BOLD)
++      tp.typeface = enrichedBold(tp.typeface)
+     }
+   }
+ }
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH6Span.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH6Span.kt
+index f98b108..82d677b 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH6Span.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedH6Span.kt
+@@ -14,7 +14,7 @@ open class EnrichedH6Span(
+     super.updateDrawState(tp)
+     val bold = enrichedStyle.h6Bold
+     if (bold) {
+-      tp.typeface = Typeface.create(tp.typeface, Typeface.BOLD)
++      tp.typeface = enrichedBold(tp.typeface)
+     }
+   }
+ }
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedItalicSpan.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedItalicSpan.kt
+index 639b2d7..b7d16df 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedItalicSpan.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedItalicSpan.kt
+@@ -9,4 +9,12 @@ import com.swmansion.enriched.common.spans.interfaces.EnrichedInlineSpan
+ open class EnrichedItalicSpan(
+   private val enrichedStyle: EnrichedStyle,
+ ) : StyleSpan(Typeface.ITALIC),
+-  EnrichedInlineSpan
++  EnrichedInlineSpan {
++  override fun updateDrawState(ds: android.text.TextPaint) {
++    ds.typeface = enrichedItalic(ds.typeface)
++  }
++
++  override fun updateMeasureState(paint: android.text.TextPaint) {
++    paint.typeface = enrichedItalic(paint.typeface)
++  }
++}
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedMentionSpan.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedMentionSpan.kt
+index e323ecb..4e0a39d 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedMentionSpan.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedMentionSpan.kt
+@@ -1,30 +1,36 @@
+ package com.swmansion.enriched.common.spans
+ 
+ import android.text.TextPaint
+-import android.text.style.ClickableSpan
++import android.text.style.MetricAffectingSpan
+ import android.view.View
+ import com.swmansion.enriched.common.EnrichedStyle
+ import com.swmansion.enriched.common.spans.interfaces.EnrichedInlineSpan
+ 
++// Unii 补丁（patches/react-native-enriched-html+1.2.0.patch）：原来继承 ClickableSpan（只为借它的链接外观，输入框里本来就不能点；
++// 文本组件的点击走 EnrichedTextClickableSpan 接口，不靠 ClickableSpan）。mention 样式加了 fontWeight（话题 / @ 粗体），
++// 粗体要参与排版测量，不然折行按常规字宽算、画出来是粗体，会和后面的字挤在一起，所以改继承 MetricAffectingSpan。
+ open class EnrichedMentionSpan(
+   private val text: String,
+   private val indicator: String,
+   private val attributes: Map<String, String>,
+   private val enrichedStyle: EnrichedStyle,
+-) : ClickableSpan(),
++) : MetricAffectingSpan(),
+   EnrichedInlineSpan {
+-  override fun onClick(view: View) {
++  open fun onClick(view: View) {
+     // Do nothing. Mentions inside the input are not clickable.
+-    // We are using `ClickableSpan` to allow the text to be styled as a clickable element.
+   }
+ 
+   override fun updateDrawState(textPaint: TextPaint) {
+-    super.updateDrawState(textPaint)
+-
+     val mentionsStyle = enrichedStyle.mentionsStyle[indicator] ?: return
+     textPaint.color = mentionsStyle.color
+     textPaint.bgColor = mentionsStyle.backgroundColor
+     textPaint.isUnderlineText = mentionsStyle.underline
++    if (mentionsStyle.bold) textPaint.typeface = enrichedBold(textPaint.typeface)
++  }
++
++  override fun updateMeasureState(textPaint: TextPaint) {
++    val mentionsStyle = enrichedStyle.mentionsStyle[indicator] ?: return
++    if (mentionsStyle.bold) textPaint.typeface = enrichedBold(textPaint.typeface)
+   }
+ 
+   fun getAttributes(): Map<String, String> = attributes
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedTypefaces.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedTypefaces.kt
+new file mode 100644
+index 0000000..2e0e448
+--- /dev/null
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/common/spans/EnrichedTypefaces.kt
+@@ -0,0 +1,26 @@
++package com.swmansion.enriched.common.spans
++
++import android.graphics.Typeface
++import android.os.Build
++
++// Unii 补丁（patches/react-native-enriched-html+1.2.0.patch）：按字重注册的自定义字体族（Unii Oracle，res/font/xml_unii_oracle.xml）
++// 上 Typeface.create(tf, Typeface.BOLD) 取不到 700 那个字体，粗体 / 标题点了字不变；API 28+ 改成按确切字重取（RN Text 也是这么取的），
++// 斜体保留当前字重。
++
++internal fun enrichedBold(typeface: Typeface?): Typeface {
++  val base = typeface ?: Typeface.DEFAULT
++  return if (Build.VERSION.SDK_INT >= 28) {
++    Typeface.create(base, 700, base.isItalic)
++  } else {
++    Typeface.create(base, base.style or Typeface.BOLD)
++  }
++}
++
++internal fun enrichedItalic(typeface: Typeface?): Typeface {
++  val base = typeface ?: Typeface.DEFAULT
++  return if (Build.VERSION.SDK_INT >= 28) {
++    Typeface.create(base, base.weight, true)
++  } else {
++    Typeface.create(base, base.style or Typeface.ITALIC)
++  }
++}
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/text/EnrichedTextStyle.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/text/EnrichedTextStyle.kt
+index 0528198..f79dfac 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/text/EnrichedTextStyle.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/text/EnrichedTextStyle.kt
+@@ -197,6 +197,8 @@ data class EnrichedTextStyle(
+             underline = parseIsUnderline(value),
+             pressColor = parseColor(context, value, "pressColor"),
+             pressBackgroundColor = parseColorWithOpacity(context, value, "pressBackgroundColor"),
++            // Unii 补丁：mention 样式支持 fontWeight
++            bold = value.hasKey("fontWeight") && !value.isNull("fontWeight") && parseFontWeight(value.getString("fontWeight")) >= 600,
+           )
+       }
+       return result
+diff --git a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/textinput/styles/HtmlStyle.kt b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/textinput/styles/HtmlStyle.kt
+index 5a67113..44456ea 100644
+--- a/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/textinput/styles/HtmlStyle.kt
++++ b/node_modules/react-native-enriched-html/android/src/main/java/com/swmansion/enriched/textinput/styles/HtmlStyle.kt
+@@ -247,7 +247,9 @@ class HtmlStyle : EnrichedStyle {
+       val color = parseColor(value, "color")
+       val backgroundColor = parseColorWithOpacity(value, "backgroundColor")
+       val isUnderline = parseIsUnderline(value)
+-      val parsedStyle = MentionStyle(color, backgroundColor, isUnderline)
++      // Unii 补丁：mention 样式支持 fontWeight
++      val bold = (parseOptionalFontWeight(value, "fontWeight") ?: 400) >= 600
++      val parsedStyle = MentionStyle(color, backgroundColor, isUnderline, bold = bold)
+       parsedMentionsStyle.put(key, parsedStyle)
+     }
+ 
+diff --git a/node_modules/react-native-enriched-html/lib/typescript/src/types.d.ts b/node_modules/react-native-enriched-html/lib/typescript/src/types.d.ts
+index e2739b3..0ef13ef 100644
+--- a/node_modules/react-native-enriched-html/lib/typescript/src/types.d.ts
++++ b/node_modules/react-native-enriched-html/lib/typescript/src/types.d.ts
+@@ -171,6 +171,8 @@ export interface MentionStyleProperties {
+     color?: ColorValue;
+     backgroundColor?: ColorValue;
+     textDecorationLine?: 'underline' | 'none';
++    /** Unii 补丁：粗体（≥ 600 / bold 时生效） */
++    fontWeight?: TextStyle['fontWeight'];
+ }
+ export interface HtmlStyle {
+     h1?: HeadingStyle;
+diff --git a/node_modules/react-native-enriched-html/src/types.ts b/node_modules/react-native-enriched-html/src/types.ts
+index fbe6064..3d20aeb 100644
+--- a/node_modules/react-native-enriched-html/src/types.ts
++++ b/node_modules/react-native-enriched-html/src/types.ts
+@@ -195,6 +195,8 @@ export interface MentionStyleProperties {
+   color?: ColorValue;
+   backgroundColor?: ColorValue;
+   textDecorationLine?: 'underline' | 'none';
++  /** Unii 补丁：粗体（≥ 600 / bold 时生效） */
++  fontWeight?: TextStyle['fontWeight'];
+ }
+ 
+ export interface HtmlStyle {

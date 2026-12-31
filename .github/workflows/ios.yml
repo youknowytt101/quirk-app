@@ -1,0 +1,104 @@
+# 在 GitHub 的 Mac 上打不签名的 iOS 包，下载后用 Sideloadly 和自己的 Apple ID 签名安装。
+#   Release：JS 打在包里，直接能用
+#   Debug：开发包，从电脑上的 metro 取 JS，改 JS 不用重新打包
+# 只能手动触发：Actions → iOS ipa → Run workflow
+name: iOS ipa
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Release（正式包）或 Debug（开发包）
+        type: choice
+        options: [Release, Debug]
+        default: Release
+      runner:
+        description: 用哪台 Mac（决定 Xcode 版本）
+        type: choice
+        options: [macos-26, xcode-27]
+        default: macos-26
+
+concurrency:
+  group: ios-${{ inputs.configuration }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    env:
+      CONFIGURATION: ${{ inputs.configuration }}
+      # 不上传堆栈对照表（要密钥），也不发使用统计
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: 工具版本
+        run: |
+          xcodebuild -version
+          swift --version
+          pod --version
+          node --version
+
+      - name: 装依赖
+        run: npm ci
+
+      - name: 生成 iOS 工程
+        working-directory: app
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: 装 Pods
+        working-directory: app/ios
+        run: pod install
+
+      - name: 编译（${{ inputs.configuration }}，不签名）
+        run: |
+          set -o pipefail
+          WS=$(ls -d app/ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "workspace $WS，scheme $SCHEME"
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration "$CONFIGURATION" \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build > build.log 2>&1 || { grep -nE '(error:|fatal error|\*\* BUILD)' build.log | head -60; echo '--- 日志末尾'; tail -60 build.log; exit 1; }
+          tail -3 build.log
+
+      - name: 打包成 ipa
+        run: |
+          set -euo pipefail
+          APP=$(ls -d build/Build/Products/"$CONFIGURATION"-iphoneos/*.app | head -1)
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")
+          if [ "$CONFIGURATION" = Release ]; then test -s "$APP/main.jsbundle"; fi
+          mkdir Payload
+          cp -R "$APP" Payload/
+          NAME="quirk-$VERSION-$(echo "$CONFIGURATION" | tr '[:upper:]' '[:lower:]')-$GITHUB_RUN_NUMBER-unsigned.ipa"
+          zip -qry "$NAME" Payload
+          ls -la "$NAME"
+          shasum -a 256 "$NAME"
+          echo "IPA=$NAME" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA }}
+          path: ${{ env.IPA }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 失败时留下编译日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7

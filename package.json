@@ -1,0 +1,14 @@
+{
+  "name": "quirk-monorepo",
+  "private": true,
+  "workspaces": [
+    "app",
+    "packages/*"
+  ],
+  "scripts": {
+    "postinstall": "patch-package --patch-dir app/patches"
+  },
+  "devDependencies": {
+    "patch-package": "^8.0.1"
+  }
+}

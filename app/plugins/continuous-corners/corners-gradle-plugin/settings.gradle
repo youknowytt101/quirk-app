@@ -1,0 +1,2 @@
+// 连续圆角的构建期改写插件，由 plugins/continuous-corners/index.js 加进 android/settings.gradle 的 pluginManagement。
+rootProject.name = 'continuous-corners-gradle-plugin'

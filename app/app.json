@@ -1,0 +1,147 @@
+{
+  "expo": {
+    "name": "Quirk",
+    "slug": "quirk",
+    "scheme": "quirk",
+    "version": "2.33.0",
+    "orientation": "portrait",
+    "icon": "./assets/brand/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "android": {
+      "versionCode": 16,
+      "package": "com.uniiapp.quirk",
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "backgroundColor": "#0D0D0D",
+        "foregroundImage": "./assets/brand/adaptive-foreground.png"
+      },
+      "softwareKeyboardLayoutMode": "resize",
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.ACCESS_FINE_LOCATION"]
+    },
+    "ios": {
+      "bundleIdentifier": "com.uniiapp.quirk",
+      "buildNumber": "1",
+      "icon": "./assets/brand/icon-ios.png",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
+        "CFBundleAllowMixedLocalizations": true,
+        "CFBundleLocalizations": ["en", "zh-Hans", "ja", "ko", "de", "es", "fr", "it", "nl", "pt", "vi"]
+      }
+    },
+    "plugins": [
+      [
+        "expo-dev-client",
+        {
+          "toolsButton": false
+        }
+      ],
+      "expo-image",
+      "expo-web-browser",
+      "expo-contacts",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/brand/notification-icon.png",
+          "color": "#343F46",
+          "defaultChannel": "general_v2"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ],
+      "@kesha-antonov/react-native-background-downloader",
+      [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": ["./assets/fonts/Inter-Regular.ttf", "./assets/fonts/Inter-Medium.ttf", "./assets/fonts/Inter-Bold.ttf"]
+          },
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Inter",
+                "fontDefinitions": [
+                  {
+                    "path": "./assets/fonts/Inter-Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "./assets/fonts/Inter-Medium.ttf",
+                    "weight": 500
+                  },
+                  {
+                    "path": "./assets/fonts/Inter-Bold.ttf",
+                    "weight": 700
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/brand/splash-logo.png",
+          "backgroundColor": "#F7F5F3",
+          "imageWidth": 288,
+          "dark": {
+            "image": "./assets/brand/splash-logo-dark.png",
+            "backgroundColor": "#0D0D0D"
+          }
+        }
+      ],
+      "expo-localization",
+      "@react-native-community/datetimepicker",
+      "expo-asset",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": false,
+          "savePhotosPermission": "Allow Quirk to save photos to your library.",
+          "isAccessMediaLocationEnabled": false,
+          "granularPermissions": ["photo", "video"]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": false,
+          "cameraPermission": "Allow Quirk to take photos for your posts."
+        }
+      ],
+      "expo-secure-store",
+      "react-native-nitro-fetch",
+      "react-native-video",
+      ["./plugins/withAndroidOnly", ["@react-native-firebase/app", "@react-native-firebase/auth", "expo-iap"]],
+      "./plugins/withGradleJvmArgs",
+      "./plugins/withReleaseMinify",
+      "./plugins/withNoFocusHighlight",
+      "./plugins/continuous-corners"
+    ],
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://api.uniiapp.com/updates/manifest",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./certs/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
+    }
+  }
+}

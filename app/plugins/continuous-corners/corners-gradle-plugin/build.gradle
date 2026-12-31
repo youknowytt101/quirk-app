@@ -1,0 +1,29 @@
+plugins {
+  id 'java-gradle-plugin'
+}
+
+repositories {
+  google()
+  mavenCentral()
+}
+
+tasks.withType(JavaCompile).configureEach {
+  options.release = 17
+}
+
+dependencies {
+  // 只编译期依赖：运行时用 app 构建里已经加载的 AGP / ASM / Kotlin 标准库。
+  // AGP 的 instrumentation API 在 8.x、9.x 间稳定，这里的版本只用于编译，不决定实际构建用哪版 AGP。
+  compileOnly 'com.android.tools.build:gradle-api:8.12.0'
+  compileOnly 'org.ow2.asm:asm:9.7.1'
+  compileOnly 'org.jetbrains.kotlin:kotlin-stdlib:2.1.20'
+}
+
+gradlePlugin {
+  plugins {
+    continuousCorners {
+      id = 'quirk.continuous-corners'
+      implementationClass = 'quirk.corners.ContinuousCornersPlugin'
+    }
+  }
+}

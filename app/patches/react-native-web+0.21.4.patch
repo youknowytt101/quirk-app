@@ -1,0 +1,68 @@
+diff --git a/node_modules/react-native-web/dist/cjs/exports/StyleSheet/compiler/index.js b/node_modules/react-native-web/dist/cjs/exports/StyleSheet/compiler/index.js
+index 4d1081c..1b2008c 100644
+--- a/node_modules/react-native-web/dist/cjs/exports/StyleSheet/compiler/index.js
++++ b/node_modules/react-native-web/dist/cjs/exports/StyleSheet/compiler/index.js
+@@ -358,10 +358,13 @@ function createAtomicRules(identifier, property, value) {
+           finalValue = 'auto!important';
+         } else if (value === 'none') {
+           finalValue = 'none!important';
++          // Quirk patch: RN semantics, a `none` view's whole subtree is never a touch target (not only direct
++          // children), even when a descendant sets auto / box-none. :not(#rnw-pe) adds ID specificity so this
++          // beats the descendant's own `pointer-events: auto!important` class.
+           var _block2 = createDeclarationBlock({
+-            pointerEvents: 'none'
++            pointerEvents: 'none!important'
+           });
+-          rules.push(selector + ">* " + _block2);
++          rules.push(selector + " :not(#rnw-pe) " + _block2);
+         } else if (value === 'box-none') {
+           finalValue = 'none!important';
+           var _block3 = createDeclarationBlock({
+@@ -370,10 +373,11 @@ function createAtomicRules(identifier, property, value) {
+           rules.push(selector + ">* " + _block3);
+         } else if (value === 'box-only') {
+           finalValue = 'auto!important';
++          // Quirk patch: same as `none` above, box-only subviews are never touch targets at any depth
+           var _block4 = createDeclarationBlock({
+-            pointerEvents: 'none'
++            pointerEvents: 'none!important'
+           });
+-          rules.push(selector + ">* " + _block4);
++          rules.push(selector + " :not(#rnw-pe) " + _block4);
+         }
+         var _block5 = createDeclarationBlock({
+           pointerEvents: finalValue
+diff --git a/node_modules/react-native-web/dist/exports/StyleSheet/compiler/index.js b/node_modules/react-native-web/dist/exports/StyleSheet/compiler/index.js
+index 5b9acd4..6888900 100644
+--- a/node_modules/react-native-web/dist/exports/StyleSheet/compiler/index.js
++++ b/node_modules/react-native-web/dist/exports/StyleSheet/compiler/index.js
+@@ -351,10 +351,13 @@ function createAtomicRules(identifier, property, value) {
+           finalValue = 'auto!important';
+         } else if (value === 'none') {
+           finalValue = 'none!important';
++          // Quirk patch: RN semantics, a `none` view's whole subtree is never a touch target (not only direct
++          // children), even when a descendant sets auto / box-none. :not(#rnw-pe) adds ID specificity so this
++          // beats the descendant's own `pointer-events: auto!important` class.
+           var _block2 = createDeclarationBlock({
+-            pointerEvents: 'none'
++            pointerEvents: 'none!important'
+           });
+-          rules.push(selector + ">* " + _block2);
++          rules.push(selector + " :not(#rnw-pe) " + _block2);
+         } else if (value === 'box-none') {
+           finalValue = 'none!important';
+           var _block3 = createDeclarationBlock({
+@@ -363,10 +366,11 @@ function createAtomicRules(identifier, property, value) {
+           rules.push(selector + ">* " + _block3);
+         } else if (value === 'box-only') {
+           finalValue = 'auto!important';
++          // Quirk patch: same as `none` above, box-only subviews are never touch targets at any depth
+           var _block4 = createDeclarationBlock({
+-            pointerEvents: 'none'
++            pointerEvents: 'none!important'
+           });
+-          rules.push(selector + ">* " + _block4);
++          rules.push(selector + " :not(#rnw-pe) " + _block4);
+         }
+         var _block5 = createDeclarationBlock({
+           pointerEvents: finalValue

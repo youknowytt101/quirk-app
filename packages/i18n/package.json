@@ -1,0 +1,15 @@
+{
+  "name": "@quirk/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "description": "界面文案（11 种语言）和 i18next 初始化",
+  "main": "index.ts",
+  "dependencies": {
+    "@quirk/core": "*",
+    "i18next": "^27.1.1",
+    "react-i18next": "^18.0.1"
+  },
+  "peerDependencies": {
+    "react": "19.3.0"
+  }
+}
