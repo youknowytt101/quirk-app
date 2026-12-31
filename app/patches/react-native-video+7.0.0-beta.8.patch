@@ -49,6 +49,27 @@ index 25a9971..eee0235 100644
  
        if (source == null) {
          release()
+diff --git a/node_modules/react-native-video/ReactNativeVideo.podspec b/node_modules/react-native-video/ReactNativeVideo.podspec
+index 26122a6..a24328d 100644
+--- a/node_modules/react-native-video/ReactNativeVideo.podspec
++++ b/node_modules/react-native-video/ReactNativeVideo.podspec
+@@ -29,9 +29,6 @@ Pod::Spec.new do |s|
+     s.exclude_files = ["ios/view/fabric/**/*.{h,m,mm,swift}"]
+   end
+ 
+-  # Cxx to Swift bridging helpers
+-  s.public_header_files = ["ios/Video-Bridging-Header.h"]
+-
+   s.pod_target_xcconfig = {
+     "GCC_PREPROCESSOR_DEFINITIONS" => "$(inherited) FOLLY_NO_CONFIG FOLLY_CFG_NO_COROUTINES FOLLY_MOBILE"
+   }
+diff --git a/node_modules/react-native-video/ios/Video-Bridging-Header.h b/node_modules/react-native-video/ios/Video-Bridging-Header.h
+deleted file mode 100644
+index 16eb5eb..0000000
+--- a/node_modules/react-native-video/ios/Video-Bridging-Header.h
++++ /dev/null
+@@ -1 +0,0 @@
+-#import <React/RCTViewManager.h>
 diff --git a/node_modules/react-native-video/ios/hybrids/VideoPlayer/HybridVideoPlayer.swift b/node_modules/react-native-video/ios/hybrids/VideoPlayer/HybridVideoPlayer.swift
 index 433ebdb..4e4f347 100644
 --- a/node_modules/react-native-video/ios/hybrids/VideoPlayer/HybridVideoPlayer.swift
@@ -103,6 +124,31 @@ index 433ebdb..4e4f347 100644
        Task.detached(priority: .userInitiated) { [weak self] in
          guard let self else {
            promise.reject(
+diff --git a/node_modules/react-native-video/ios/view/fabric/RCTVideoViewComponentView.mm b/node_modules/react-native-video/ios/view/fabric/RCTVideoViewComponentView.mm
+index 3f6d5a4..bc1ce04 100644
+--- a/node_modules/react-native-video/ios/view/fabric/RCTVideoViewComponentView.mm
++++ b/node_modules/react-native-video/ios/view/fabric/RCTVideoViewComponentView.mm
+@@ -5,7 +5,7 @@
+ #import <react/renderer/components/RNCVideoViewSpec/Props.h>
+ #import <react/renderer/components/RNCVideoViewSpec/RCTComponentViewHelpers.h>
+ 
+-#import "RCTFabricComponentsPlugins.h"
++#import <React/RCTFabricComponentsPlugins.h>
+ 
+ #import "ReactNativeVideo-Swift-Cxx-Umbrella.hpp"
+ 
+diff --git a/node_modules/react-native-video/ios/view/fabric/RCTVideoViewViewManager.mm b/node_modules/react-native-video/ios/view/fabric/RCTVideoViewViewManager.mm
+index 5f638ff..75bbef9 100644
+--- a/node_modules/react-native-video/ios/view/fabric/RCTVideoViewViewManager.mm
++++ b/node_modules/react-native-video/ios/view/fabric/RCTVideoViewViewManager.mm
+@@ -1,6 +1,6 @@
+ #import <React/RCTViewManager.h>
+ #import <React/RCTUIManager.h>
+-#import "RCTBridge.h"
++#import <React/RCTBridge.h>
+ 
+ @interface RCTVideoViewViewManager : RCTViewManager
+ @end
 diff --git a/node_modules/react-native-video/lib/commonjs/core/VideoPlayer.js b/node_modules/react-native-video/lib/commonjs/core/VideoPlayer.js
 index 9cbf57d..d1696f3 100644
 --- a/node_modules/react-native-video/lib/commonjs/core/VideoPlayer.js

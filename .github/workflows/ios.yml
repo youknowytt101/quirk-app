@@ -70,6 +70,7 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             COMPILER_INDEX_STORE_ENABLE=NO \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
             build > build.log 2>&1 || { grep -nE '(error:|fatal error|\*\* BUILD)' build.log | head -60; echo '--- 日志末尾'; tail -60 build.log; exit 1; }
           tail -3 build.log
 
